@@ -1,0 +1,28 @@
+[project]
+name = "tilekv"
+version = "0.1.0"
+description = "A KV cache for LLM serving on CPUs with matrix engines, built on vLLM's CPU backend"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+dependencies = ["ninja"]
+
+[project.scripts]
+tilekv = "tilekv.cli:main"
+
+[project.entry-points."vllm.general_plugins"]
+tilekv_steplog = "tilekv.steplog:register"
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["tilekv", "tilekv._site", "tilekv.src"]
+
+[tool.setuptools.package-dir]
+"tilekv.src" = "src"
+
+[tool.setuptools.package-data]
+tilekv = ["cost/*/*.json"]
+"tilekv.src" = ["*.cpp"]

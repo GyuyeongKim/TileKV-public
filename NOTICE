@@ -1,0 +1,14 @@
+TileKV
+Copyright 2026 Gyuyeong Kim (Yonsei University)
+
+TileKV runs inside vLLM (https://github.com/vllm-project/vllm, Apache License 2.0). It imports vLLM and wraps
+functions of its CPU backend at run time. This repository holds no code of vLLM.
+
+baselines/slos_serve.py implements the scheduler described in "SLOs-Serve: Optimized Serving of Multi-SLO LLMs"
+(arXiv 2504.08784) from the paper. baselines/pd/proxy.py follows the disaggregated-prefill proxy of vLLM's examples.
+baselines/build.sh downloads and builds SGLang (https://github.com/sgl-project/sglang, Apache License 2.0) and vLLM.
+
+scripts/quantize.py follows the model card of RedHatAI/Qwen2.5-7B-Instruct-quantized.w8a8.
+
+The datasets and models that the scripts download keep their own licenses: LooGLE (CC BY-SA 4.0), ShareGPT, the
+SWE-bench submissions of mini-SWE-agent, the traces of Mooncake, and the models of Meta, Alibaba and Red Hat.

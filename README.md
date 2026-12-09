@@ -9,6 +9,10 @@
 </p>
 
 <p align="center">
+  Paper: <a href="https://arxiv.org/abs/2612.12029"><i>Rearchitecting the KV Cache for On-CPU LLM Serving</i></a> (arXiv 2612.12029)
+</p>
+
+<p align="center">
   <a href="https://arxiv.org/abs/2612.12029"><img src="https://img.shields.io/badge/arXiv-2612.12029-D85A4D?style=flat-square" alt="arXiv: 2612.12029"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1E1B24?style=flat-square" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/CPU-Intel%20AMX-3D6FA0?style=flat-square" alt="CPU: Intel AMX">

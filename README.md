@@ -312,4 +312,7 @@ If you use TileKV in your work, please cite the paper:
 ## License and contact
 
 TileKV is released under the Apache License 2.0. See [NOTICE](NOTICE) for the third-party software that it builds on
-and compares with. Questions and bug reports are welcome in the issues of this repository.
+and compares with.
+
+Questions and bug reports: Gyuyeong Kim, Yonsei University (gyuyeong.kim@yonsei.ac.kr) and Soobin Cho
+(tnqls40168@gmail.com)

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" width="110" alt="TileKV logo">
+</p>
+
 <h1 align="center">TileKV</h1>
 
 <p align="center">
@@ -5,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://arxiv.org/abs/2612.12029"><img src="https://img.shields.io/badge/arXiv-2612.12029-D85A4D?style=flat-square" alt="arXiv: 2612.12029"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1E1B24?style=flat-square" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/CPU-Intel%20AMX-3D6FA0?style=flat-square" alt="CPU: Intel AMX">
   <img src="https://img.shields.io/badge/engine-vLLM%200.32-D85A4D?style=flat-square" alt="Engine: vLLM 0.32">
@@ -14,7 +19,7 @@
 <p align="center">
   <a href="#how-it-works">How it works</a> · <a href="#results">Results</a> · <a href="#getting-started">Getting started</a> ·
   <a href="#usage">Usage</a> · <a href="#reproducing-the-results">Reproducing the results</a> · <a href="#tests">Tests</a> ·
-  <a href="#source-tree">Source tree</a>
+  <a href="#source-tree">Source tree</a> · <a href="#citation">Citation</a>
 </p>
 
 ---
@@ -283,6 +288,22 @@ python tests/test_scoring.py     # the scoring rules and the cost models, on any
 | `scripts/bench_linear.py`, `scripts/bench_attention.py` | the two benchmarks of the calibration |
 | `baselines/` | the SLOs-Serve scheduler and the fit of its step model, prefill/decode disaggregation, and the builds of SGLang and of vLLM with FP8 KV |
 | `tests/`, `examples/` | tests, and the quick start |
+
+## Citation
+
+If you use TileKV in your work, please cite the paper:
+
+```bibtex
+@misc{kim2026tilekv,
+  title         = {Rearchitecting the KV Cache for On-CPU LLM Serving},
+  author        = {Gyuyeong Kim and Soobin Cho},
+  year          = {2026},
+  eprint        = {2612.12029},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.OS},
+  url           = {https://arxiv.org/abs/2612.12029}
+}
+```
 
 ## License and contact
 

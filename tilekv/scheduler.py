@@ -74,10 +74,9 @@ class StepFormationScheduler(Scheduler):
         sc = self.scheduler_config
         if sc.async_scheduling:
             raise ValueError('tilekv.scheduler requires synchronous scheduling (the CPU platform)')
-        if self.vllm_config.speculative_config is not None or sc.long_prefill_token_threshold or \
-                not sc.enable_chunked_prefill or self.need_mamba_block_aligned_split:
-            raise ValueError('tilekv.scheduler does not support speculative decoding, a long-prefill threshold, '
-                             'chunked prefill turned off, or Mamba block alignment')
+        if sc.long_prefill_token_threshold or not sc.enable_chunked_prefill or self.need_mamba_block_aligned_split:
+            raise ValueError('tilekv.scheduler does not support a long-prefill threshold, chunked prefill turned off, '
+                             'or Mamba block alignment')
         if type(self.waiting).__name__ != 'FCFSRequestQueue':
             raise ValueError('tilekv.scheduler requires the FCFS scheduling policy')
         path = os.environ['TILEKV_COST_MODEL']
@@ -153,8 +152,8 @@ class StepFormationScheduler(Scheduler):
             if r.num_output_tokens >= 1 and r.request_id not in self._first:
                 self._first[r.request_id] = now
             n = self._need(r)
-            if n == 1 and not r.is_prefill_chunk:
-                dec.append(r)
+            if n == 1 + len(getattr(r, 'spec_token_ids', ()) or ()) and not r.is_prefill_chunk:
+                dec.append(r)   # with speculative decoding, its draft tokens come with it
             elif n > 0:
                 pre_run.append(r)
         for rid in [k for k in self._first if k not in alive and k not in self.requests]:
@@ -172,6 +171,14 @@ class StepFormationScheduler(Scheduler):
             return self._run(*args, **kwargs)
 
         d = self._dec_a + self._dec_b * sum(r.num_computed_tokens for r in dec) / 1000.0
+        # Draft tokens of speculative decoding: each decode request with k drafts verifies 1 + k tokens. The k extra rows
+        # count as rows of the step, and their attention over the request's context as that of k + 1 new tokens minus
+        # the one token the decode law already holds.
+        R_dec = sum(self._need(r) for r in dec)
+        if R_dec > len(dec):
+            d += _interp(self._rows, R_dec - len(dec)) + sum(
+                (_interp(self._attn, self._need(r)) - _interp(self._attn, 1)) * r.num_computed_tokens / 1000.0
+                for r in dec if self._need(r) > 1)
         if self._dec_rows:
             d += _interp(self._dec_rows, len(dec))
         smin = float('inf')
@@ -209,10 +216,10 @@ class StepFormationScheduler(Scheduler):
         cap = min(cap_t, d + smin) if dec else cap_t
 
         def cost(R, attn):
-            return d + _interp(self._rows, R - len(dec)) + attn
+            return d + _interp(self._rows, R - len(dec)) - _interp(self._rows, R_dec - len(dec)) + attn
 
         def plan_of(items, limit):
-            plan, R, attn = [], len(dec), 0.0
+            plan, R, attn = [], R_dec, 0.0
             for dl, run, r, u, ctx in items:
                 room = self._base - R
                 if room <= 0:

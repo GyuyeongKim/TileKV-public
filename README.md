@@ -174,6 +174,16 @@ Engine-native KV supports models with a head size of 128 and plain causal attent
 head size at start, and attention of another kind fails with an error. With `--kv bf16`, requests that the
 shared-read kernel does not cover run on vLLM's own kernel.
 
+Speculative decoding is vLLM's own, through `--speculative-config`, for example with draft tokens from n-gram matches
+in the prompt:
+
+```sh
+tilekv serve MODEL --cost-model xeon-gold-5512u/qwen3-8b-w8a8 \
+  --speculative-config '{"method": "ngram", "num_speculative_tokens": 2, "prompt_lookup_max": 4}'
+```
+
+Step formation counts the draft tokens of each decode request in the rows of the step and in its attention.
+
 ### Cost models
 
 Step formation predicts the time of a step as

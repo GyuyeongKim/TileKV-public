@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="#how-it-works">How it works</a> · <a href="#results">Results</a> · <a href="#getting-started">Getting started</a> ·
+  <a href="#how-it-works">How it works</a> · <a href="#results">Results</a> · <a href="#demo">Demo</a> · <a href="#getting-started">Getting started</a> ·
   <a href="#usage">Usage</a> · <a href="#reproducing-the-results">Reproducing the results</a> · <a href="#tests">Tests</a> ·
   <a href="#source-tree">Source tree</a> · <a href="#citation">Citation</a>
 </p>
@@ -113,6 +113,12 @@ seed. `scripts/plot.py` draws the figure from it:
 ```sh
 python scripts/plot.py assets/results.csv results.svg qwen3-8b-w8a8 tilekv vllm vllm-fp8 sarathi sglang slos-serve pd
 ```
+
+## Demo
+
+**[Try the recorded demo in your browser](https://gyuyeongkim.github.io/TileKV-public/).** The page replays runs
+recorded on LooGLE and Warm 8K above, in which TileKV, vLLM, and vLLM with FP8 KV answer questions on long documents
+while other users keep sending questions. Pick a question to see when each server answered it. It needs no server.
 
 ## Getting started
 

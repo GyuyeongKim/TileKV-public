@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TileKV serving demo</title>
+<meta name="description" content="A demo of TileKV, a KV cache for LLM serving on CPUs with matrix engines: questions on long documents answered under load, replayed from recorded runs of TileKV and vLLM.">
+<link rel="stylesheet" href="app.css">
+<script>
+try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<div class="page">
+
+<header class="masthead">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 220 220" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f8bc9"/><stop offset="1" stop-color="#1c3d6b"/></linearGradient></defs><circle cx="110" cy="110" r="98" fill="url(#lg)"/><rect x="56" y="58" width="26" height="104" rx="9" fill="#eaf3fc"/><g fill="none" stroke="#eaf3fc" stroke-width="7" stroke-linecap="round"><path d="M82 110 C 104 110, 112 72, 140 72"/><path d="M82 110 L 140 110"/><path d="M82 110 C 104 110, 112 148, 140 148"/></g><g fill="#9cc3ea"><circle cx="152" cy="72" r="11"/><circle cx="152" cy="110" r="11"/><circle cx="152" cy="148" r="11"/></g></svg>
+    <span class="wordmark">TileKV</span>
+    <span class="tag" data-i18n="tag">Serving demo</span>
+  </div>
+  <nav class="mast-right">
+    <a class="link ico-link" href="https://github.com/GyuyeongKim/TileKV-public"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+    <a class="link ico-link" href="https://arxiv.org/abs/2612.12029"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M4 1.5h5.5L12.5 4.5v10h-8.5z"/><path d="M9.5 1.5v3h3"/><path d="M6 8h4.5M6 10.5h4.5" stroke-linecap="round"/></svg><span data-i18n="paper">Paper</span></a>
+    <button id="lang" class="link" type="button">한국어</button>
+    <button id="theme" class="link" type="button">Dark</button>
+  </nav>
+</header>
+
+<section class="lede">
+  <h1 data-i18n="h1">TileKV: Fast LLM Serving on CPUs by Rearchitecting the KV Cache</h1>
+  <div class="headline" id="headline"></div>
+  <p data-i18n="lede">TileKV is a KV cache for LLM serving on CPUs with matrix engines such as Intel AMX, built into vLLM. When a question arrives about a cached document, TileKV reads the document's KV once for all of the question's new tokens instead of once per block of them, keeps cached KV in a format the matrix engine multiplies directly, and forms each step so that waiting answers keep their latency targets. Pick a question to replay how three servers answered it while other users were sending questions too.</p>
+</section>
+
+<section class="tiles" id="tiles" aria-label="Goodput"></section>
+
+<section class="race" id="race">
+  <div class="race-head">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <p class="load" id="load"></p>
+  </div>
+  <div class="run" id="run" aria-label="Every request of the recorded run"></div>
+  <div class="ask">
+    <span class="label" data-i18n="pickQ">Pick a question</span>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div class="doc" id="doc"></div>
+  <div class="lanes" id="lanes"></div>
+  <div class="controls">
+    <span class="speed" id="speed"></span>
+    <button class="btn" id="replay" type="button" data-i18n="replay">Replay</button>
+  </div>
+</section>
+
+<section class="mech" aria-labelledby="mechH">
+  <h2 id="mechH" data-i18n="mechH">Reading a cached document once per question</h2>
+  <p data-i18n="mechP">A question about a cached document adds new tokens after it. vLLM computes their attention in blocks of new tokens and passes over the document's KV once for every block. TileKV passes over it once and multiplies it with all of the question's new tokens on the matrix engine.</p>
+  <canvas id="mech" height="180" role="img" aria-label="vLLM passes over the document's KV once per block of new tokens; TileKV passes over it once for all of them"></canvas>
+  <p class="mech-cap" data-i18n="mechCap">Illustration of the passes over the KV, with four blocks of new tokens; not drawn to time.</p>
+</section>
+
+<section class="notes">
+  <h2 data-i18n="howH">How these runs were made</h2>
+  <p data-i18n="how1">Each recording is the measured run of the repository's results: Qwen3-8B with INT8 weights served
+  by TileKV, by vLLM with its 16-bit KV cache, and by vLLM with FP8 KV, on the same CPU and cores, with prefix caching
+  on. Other users' questions arrive at the rate shown, and the featured questions are sent in the middle of the run. A
+  request meets its target when its first token arrives within max(0.5 s, three times the unloaded prefill time of its
+  uncached tokens) and the rest of the answer takes at most 100 ms per token.</p>
+  <p data-i18n="how2">This page replays recorded requests. Answers come from the model and can be wrong.</p>
+</section>
+
+<footer class="foot">
+  <span data-i18n="foot">TileKV: Rearchitecting the KV Cache for On-CPU LLM Serving (arXiv 2612.12029).</span>
+  <a href="https://github.com/GyuyeongKim/TileKV-public" data-i18n="footCode">Code and full results on GitHub</a>
+</footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

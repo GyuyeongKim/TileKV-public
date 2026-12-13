@@ -21,7 +21,7 @@ const I18N = {
     pickQ: "Pick a question", replay: "Replay",
     howH: "How these runs were made",
     how1: "Each recording is the measured run of the repository's results: Qwen3-8B with INT8 weights served by TileKV, by " +
-      "vLLM with its 16-bit KV cache, and by vLLM with FP8 KV, on the same CPU and cores, with prefix caching on. Other " +
+      "vLLM with BF16 KV, and by vLLM with FP8 KV, on the same CPU and cores, with prefix caching on. Other " +
       "users' questions arrive at the rate shown, and the featured questions are sent in the middle of the run. A request " +
       "meets its target when its first token arrives within max(0.5 s, three times the unloaded prefill time of its " +
       "uncached tokens) and the rest of the answer takes at most 100 ms per token.",
@@ -67,7 +67,7 @@ const I18N = {
     pickQ: "질문 고르기",
     replay: "다시 재생",
     howH: "실험 조건과 측정 방법",
-    how1: "저장소에 실린 결과를 얻은 실험의 측정 기록을 그대로 사용합니다. TileKV, 16비트 KV cache를 쓰는 vLLM, FP8 KV를 쓰는 vLLM을 비교했습니다. 세 구성 모두 같은 CPU와 코어에서 prefix caching을 켜고, INT8 가중치를 적용한 Qwen3-8B를 서빙했습니다. 다른 사용자의 질문은 화면에 표시된 속도로 들어왔고, 데모에서 고를 수 있는 질문은 실험 중간에 보냈습니다. 첫 토큰이 max(0.5 s, 캐시에 없는 토큰을 부하 없이 prefill하는 데 걸리는 시간의 3배) 안에 도착하고, 나머지 응답에 걸린 시간이 토큰당 100 ms 이하면 목표를 충족한 요청으로 집계합니다.",
+    how1: "저장소에 실린 결과를 얻은 실험의 측정 기록을 그대로 사용합니다. TileKV, BF16 KV를 쓰는 vLLM, FP8 KV를 쓰는 vLLM을 비교했습니다. 세 구성 모두 같은 CPU와 코어에서 prefix caching을 켜고, INT8 가중치를 적용한 Qwen3-8B를 서빙했습니다. 다른 사용자의 질문은 화면에 표시된 속도로 들어왔고, 데모에서 고를 수 있는 질문은 실험 중간에 보냈습니다. 첫 토큰이 max(0.5 s, 캐시에 없는 토큰을 부하 없이 prefill하는 데 걸리는 시간의 3배) 안에 도착하고, 나머지 응답에 걸린 시간이 토큰당 100 ms 이하면 목표를 충족한 요청으로 집계합니다.",
     how2: "미리 기록한 요청을 재생하는 페이지입니다. 질문과 답은 기록된 영어 원문 그대로 보여 주며, 답은 모델이 생성한 것이라 틀릴 수 있습니다. 답의 길이는 벤치마크와 같은 상한으로 잘라서 문장 중간에 끝나는 답도 있습니다.",
     goodputNote: "요청의 90%가 응답 시간 목표를 충족하는 최대 부하",
     load: (rate, n, docs, tok) => `다른 사용자 질문 · ${tok}토큰 문서 ${docs}개에 초당 ${rate}개`,
@@ -94,7 +94,7 @@ const I18N = {
   },
 };
 
-// Goodput (req/s) from the repository's Results table (Qwen3-8B): TileKV, vLLM with FP8 KV, vLLM with 16-bit KV.
+// Goodput (req/s) from the repository's Results table (Qwen3-8B): TileKV, vLLM with FP8 KV, vLLM with BF16 KV.
 // The ratios are the table's own (computed there from unrounded goodputs).
 const TILES = [
   { w: "LooGLE", t: 2.33, f: 1.25, v: 0.048, rf: "1.9", rv: "48.3" },
@@ -161,13 +161,13 @@ function renderTiles() {
       : `<div class="mult none">${t("tileNoneBig")}</div>`;
     d.innerHTML = `<div class="wl">${t("tileHead", x.w)}</div>${big}` +
       `<div class="fp8">${t("tileSubF", x.rf)}</div>` +
-      `<div class="bars">${bar("ours", "TileKV", x.t)}${bar("", "16-bit KV", x.v)}${bar("", "FP8 KV", x.f)}</div>`;
+      `<div class="bars">${bar("ours", "TileKV", x.t)}${bar("", "BF16 KV", x.v)}${bar("", "FP8 KV", x.f)}</div>`;
     d.title = t("goodputNote");
     el.appendChild(d);
   }
 }
 
-// The headline: the largest ratio over vLLM (its default 16-bit KV) among the tiles, and that workload's ratio over FP8.
+// The headline: the largest ratio over vLLM (its default BF16 KV) among the tiles, and that workload's ratio over FP8.
 function renderHeadline() {
   const top = TILES.filter((x) => x.rv).reduce((a, b) => (parseFloat(b.rv) > parseFloat(a.rv) ? b : a));
   $("headline").innerHTML = `<p class="big">${[t("heroPre"), fmtTile(top.rv) + t("heroUnit"), t("heroPost")].filter(Boolean).join(" ")}</p>` +

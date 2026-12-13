@@ -63,7 +63,7 @@ try { const t = localStorage.getItem("theme"); if (t) document.documentElement.d
 <section class="notes">
   <h2 data-i18n="howH">How these runs were made</h2>
   <p data-i18n="how1">Each recording is the measured run of the repository's results: Qwen3-8B with INT8 weights served
-  by TileKV, by vLLM with its 16-bit KV cache, and by vLLM with FP8 KV, on the same CPU and cores, with prefix caching
+  by TileKV, by vLLM with BF16 KV, and by vLLM with FP8 KV, on the same CPU and cores, with prefix caching
   on. Other users' questions arrive at the rate shown, and the featured questions are sent in the middle of the run. A
   request meets its target when its first token arrives within max(0.5 s, three times the unloaded prefill time of its
   uncached tokens) and the rest of the answer takes at most 100 ms per token.</p>

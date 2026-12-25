@@ -126,6 +126,8 @@ class SLOsServeScheduler(StepFormationScheduler):
         if not plan:
             if dec:
                 return self._decode_only()
+            if not cands:   # only requests that resume past their prompt: vLLM's own step finishes them
+                return self._run(*args, **kwargs)
             dl, run, r, u = (adm + best)[0]
             plan, R = [(r, run, min(u, B))], min(u, B)
         self._emit(2, R, len(dec), len(plan), self._T(R), float('inf'))

@@ -160,7 +160,7 @@ static void on_event(const char *d, buf_t *ans, long *ptok, long *ctok, long *ca
     }
 }
 
-typedef struct { size_t idx; double start; } arr_t;
+typedef struct { size_t idx; } arr_t;
 
 static void *run_session(void *arg) {
     arr_t *a = arg;
@@ -392,7 +392,6 @@ int main(int argc, char **argv) {
         if (due > now) { struct timespec d = {(time_t)((due - now) / 1000000000ull), (long)((due - now) % 1000000000ull)}; nanosleep(&d, NULL); }
         arr_t *a = malloc(sizeof *a);
         a->idx = idx;
-        a->start = at;
         __atomic_add_fetch(&live, 1, __ATOMIC_RELEASE);
         pthread_t th;
         pthread_attr_t pa;

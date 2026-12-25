@@ -96,8 +96,6 @@ class StepFormationScheduler(Scheduler):
         # deadline, and the request object does not keep it.
         self._cached0 = {}
         self._hitseen = {}   # request id -> (new tokens, context) of the latest hits, for the typical hit
-        self.stats = dict.fromkeys(('steps', 'plain', 'decode_only', 'prompt', 'urgent', 'prompt_requests', 'preempted',
-                                    'infeasible'), 0)
         self._trace = None
         path = os.environ.get('TILEKV_SCHED_TRACE')
         if path:
@@ -144,7 +142,6 @@ class StepFormationScheduler(Scheduler):
 
     def schedule(self, *args, **kwargs):
         now = time.time()
-        self.stats['steps'] += 1
         alive = set()
         dec, pre_run = [], []
         for r in self.running:
@@ -166,7 +163,6 @@ class StepFormationScheduler(Scheduler):
         if any(r.num_prompt_tokens - r.num_computed_tokens <= 0 for r in pre_run):
             return self._run(*args, **kwargs)
         if not (pre_run or waiting):
-            self.stats['plain'] += 1
             self._emit(0, 0, len(dec), 0, 0.0, float('inf'))
             return self._run(*args, **kwargs)
 
@@ -189,8 +185,7 @@ class StepFormationScheduler(Scheduler):
         cands = []   # (deadline, is_running, request, uncached tokens, context before them)
         for r in pre_run:
             u = r.num_prompt_tokens - r.num_computed_tokens
-            if u > 0:
-                cands.append((self._deadline(r, self._cached0.get(r.request_id, 0)), 1, r, u, r.num_computed_tokens))
+            cands.append((self._deadline(r, self._cached0.get(r.request_id, 0)), 1, r, u, r.num_computed_tokens))
         for r in waiting:
             c = self._cached_now(r)
             u = max(1, r.num_tokens - c)
@@ -206,7 +201,6 @@ class StepFormationScheduler(Scheduler):
         if len(feas) < len(cands):
             ids = {id(c[2]) for c in feas}
             cands = feas + [c for c in cands if id(c[2]) not in ids]
-            self.stats['infeasible'] += len(cands) - len(feas)
 
         # The limit of the step. A hit that arrives during this step must still start within its TTFT limit, so the
         # step may take at most that limit minus the step of a typical hit. With decode requests, it may also take at
@@ -265,15 +259,11 @@ class StepFormationScheduler(Scheduler):
             plan, R, extra = plan_of(cands, float('inf'))
             if not plan:   # the decode requests alone fill the token budget
                 plan, R, extra = smallest()
-            self.stats['urgent'] += 1
         elif not plan and dec:
-            self.stats['decode_only'] += 1
             self._emit(1, len(dec), len(dec), 0, d, smin)
-            return self._decode_only(*args, **kwargs)
+            return self._decode_only()
         elif not plan:   # nothing fits the limit and nothing decodes
             plan, R, extra = smallest()
-        self.stats['prompt'] += 1
-        self.stats['prompt_requests'] += len(plan)
         self._emit(3 if urgent else 2, R, len(dec), len(plan), d + extra, smin)
         return self._prompt_step(plan, R, dec, pre_run, waiting, *args, **kwargs)
 
@@ -300,15 +290,13 @@ class StepFormationScheduler(Scheduler):
     def _note(self, out):
         for nr in (out.scheduled_new_reqs or ()):
             self._cached0.setdefault(nr.req_id, nr.num_computed_tokens)
-        self.stats['preempted'] += len(out.preempted_req_ids or ())
         return out
 
     def _run(self, *args, **kwargs):
         return self._note(super().schedule(*args, **kwargs))
 
-    def _decode_only(self, *args, **kwargs):
+    def _decode_only(self):
         self.prefill_capacity_bound = False   # vLLM defers prefills only when it is not bound by capacity
-        kwargs.pop('throttle_prefills', None)
         return self._note(super().schedule(throttle_prefills=True))
 
     def _prompt_step(self, plan, R, dec, pre_run, waiting, *args, **kwargs):

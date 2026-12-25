@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <memory>
 #include <cmath>
 #include <cstdint>
 #include <vector>

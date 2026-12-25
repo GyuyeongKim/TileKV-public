@@ -90,7 +90,7 @@ class NativeKVCache:
         # decode_i8 is written for 4 query heads per KV head. Other group sizes, and every batch with a multi-token
         # request, run on hit_attention_i8, which takes decode requests, hit requests and prefill chunks in one call.
         if query.shape[0] == seq_lens.shape[0] and query.shape[1] == 4 * kc.shape[1]:
-            self.native.decode_i8(query, kc, vc, ks, vs, output, seq_lens, block_table, float(scale), 0, MIN_ITEMS)
+            self.native.decode_i8(query, kc, vc, ks, vs, output, seq_lens, block_table, float(scale), MIN_ITEMS)
         else:
             self.hit_attention(query, kc, vc, ks, vs, output, query_start_loc, seq_lens, block_table, float(scale),
                                SUB_KEYS, ROW_CHUNK, MIN_ITEMS, -BF16_PV_ROW_BLOCKS)

@@ -55,19 +55,6 @@ inline void config_tiles() {
   _tile_loadconfig(&c);
 }
 
-inline __m512 exp2_ps(__m512 x) {
-  // 2^x = 2^n * 2^f with a degree-4 Taylor polynomial for 2^f, relative error below 5e-5
-  x = _mm512_max_ps(x, _mm512_set1_ps(-127.f));
-  const __m512 xi = _mm512_roundscale_ps(x, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
-  const __m512 f = _mm512_sub_ps(x, xi);
-  __m512 p = _mm512_set1_ps(9.618129107628477e-3f);
-  p = _mm512_fmadd_ps(p, f, _mm512_set1_ps(5.550410866482158e-2f));
-  p = _mm512_fmadd_ps(p, f, _mm512_set1_ps(2.402265069591007e-1f));
-  p = _mm512_fmadd_ps(p, f, _mm512_set1_ps(6.931471805599453e-1f));
-  p = _mm512_fmadd_ps(p, f, _mm512_set1_ps(1.0f));
-  return _mm512_scalef_ps(p, xi);
-}
-
 inline __m512 exp2_ps3(__m512 x) {
   // degree-3 least-squares fit of 2^f on [-0.5, 0.5], maximum relative error 8.2e-5; p' is rounded to bf16 or uint8
   // afterwards
@@ -263,7 +250,7 @@ void hit_attention_i8(torch::Tensor query, torch::Tensor kcache, torch::Tensor v
       const int kneed = std::min(w.k1, x.ctx + std::min(x.q - 1, (w.r1 - 1) / G) + 1);   // keys any row of the item sees
       for (int sb = w.k0; sb < w.k1; sb += (int)subl) {
         const int se = std::min<int>(w.k1, sb + (int)subl);
-        if (bfv) {   // V of [sb, min(se, kneed)) -> bf16 key-pair tiles (as variant 1 of decode_i8)
+        if (bfv) {   // V of [sb, min(se, kneed)) -> bf16 key-pair tiles
           // s_v[t] is folded into the bf16 V (v_hat * s_v rounded to bf16), so p' = p
           const __m256i perm = _mm256_setr_epi32(0, 2, 4, 6, 1, 3, 5, 7);
           for (int k = sb; k < std::min(se, kneed); k += KB) {

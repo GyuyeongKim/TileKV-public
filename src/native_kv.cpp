@@ -13,9 +13,8 @@
 //   logit = s_q * s_k[t] * (q_hat . k_hat[t]) * softmax scale. Softmax runs online per 64-key block, in base 2, in
 //   AVX-512 fp32.
 // P V: s_v[t] is folded into the probability, p'_t = p_t * s_v[t], so that out = sum_t p'_t v_hat[t] / sum_t p_t.
-//   Variant 0 quantizes p' to uint8 per (row, 64-key block) with the block's max / 255 as its scale and multiplies on
-//     TDPBUSD (u8 x s8 -> int32), accumulating in fp32 with that scale. Neither K nor V is converted.
-//   Variant 1 converts V from int8 to bf16 in registers (exact for int8) and multiplies on TDPBF16PS with p' in bf16.
+//   p' is quantized to uint8 per (row, 64-key block) with the block's max / 255 as its scale and multiplied on
+//   TDPBUSD (u8 x s8 -> int32), accumulating in fp32 with that scale. Neither K nor V is converted.
 // Work items are (request, KV head, range of keys). The partial results (O, m, l) of the ranges are merged at the end.
 // write_i8 stores the keys and values of new tokens in this format.
 #include <torch/extension.h>
@@ -72,7 +71,7 @@ struct Item {
 
 void decode_i8(torch::Tensor query, torch::Tensor kcache, torch::Tensor vcache, torch::Tensor kscale,
                torch::Tensor vscale, torch::Tensor output, torch::Tensor seq_lens, torch::Tensor block_table,
-               double scale, int64_t variant, int64_t min_items) {
+               double scale, int64_t min_items) {
   TORCH_CHECK(query.scalar_type() == at::kBFloat16 && output.scalar_type() == at::kBFloat16);
   TORCH_CHECK(kcache.scalar_type() == at::kChar && vcache.scalar_type() == at::kChar);
   TORCH_CHECK(kscale.scalar_type() == at::kFloat && vscale.scalar_type() == at::kFloat);
@@ -119,7 +118,6 @@ void decode_i8(torch::Tensor query, torch::Tensor kcache, torch::Tensor vcache, 
   float* const PMp = PMbuf.data();
   float* const PLp = PLbuf.data();
   const int nitems = (int)items.size();
-  const bool u8 = variant == 0;
   // Optional software prefetch of the keys and values |PF| 64-key steps ahead (TILEKV_PREFETCH: above 0 into L2, below
   // 0 into L1). The blocks of a request are scattered, so each step starts two new 8 KB streams (K and V) and two lines
   // of scales. Off by default.
@@ -137,8 +135,6 @@ void decode_i8(torch::Tensor query, torch::Tensor kcache, torch::Tensor vcache, 
     alignas(64) int32_t Si[R * KB];
     alignas(64) int32_t Ci[R * KB];
     alignas(64) uint8_t Pu[R * KB];
-    alignas(64) uint16_t Pb[R * KB];
-    alignas(64) uint16_t Vb[8 * 32 * 32];  // 8 dim groups x 32 key pairs x (16 dims x 2) bf16
     float sqc[R], spr[R];
 #pragma omp for schedule(dynamic, 1)
     for (int it = 0; it < nitems; it++) {
@@ -213,24 +209,6 @@ void decode_i8(torch::Tensor query, torch::Tensor kcache, torch::Tensor vcache, 
         _tile_stored(5, Si + 16, KB * 4);
         _tile_stored(6, Si + 32, KB * 4);
         _tile_stored(7, Si + 48, KB * 4);
-        // variant 1: V int8 -> bf16 key-pair layout (exact), while the softmax waits on nothing from it
-        if (!u8) {
-          const __m256i perm = _mm256_setr_epi32(0, 2, 4, 6, 1, 3, 5, 7);
-          for (int dg = 0; dg < 8; dg++)
-            for (int kq = 0; kq < 16; kq++) {
-              const int8_t* src = vbase + dg * 1024 + kq * 64;
-              uint16_t* rowA = Vb + dg * 1024 + (2 * kq) * 32;
-              uint16_t* rowB = rowA + 32;
-              for (int q4 = 0; q4 < 4; q4++) {
-                const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + q4 * 16));
-                const __m512 f = _mm512_cvtepi32_ps(_mm512_cvtepi8_epi32(b));
-                const __m256i h16 = (__m256i)_mm512_cvtneps_pbh(f);
-                const __m256i pr = _mm256_permutevar8x32_epi32(h16, perm);
-                _mm_storeu_si128(reinterpret_cast<__m128i*>(rowA + q4 * 8), _mm256_castsi256_si128(pr));
-                _mm_storeu_si128(reinterpret_cast<__m128i*>(rowB + q4 * 8), _mm256_extracti128_si256(pr, 1));
-              }
-            }
-        }
         // softmax per row (base 2), online against the running max; p' = p * s_v
         const __mmask16 km[4] = {
             (__mmask16)(n >= 16 ? 0xFFFF : (n > 0 ? (1u << n) - 1 : 0)),
@@ -264,58 +242,32 @@ void decode_i8(torch::Tensor query, torch::Tensor kcache, torch::Tensor vcache, 
             for (int d = 0; d < HD; d += 16) _mm512_storeu_ps(Or + d, _mm512_mul_ps(_mm512_loadu_ps(Or + d), va));
           }
           pm[r] = mnew;
-          if (u8) {
-            const float pmx = _mm512_reduce_max_ps(pmax);
-            const float inv = pmx > 0.f ? 255.f / pmx : 0.f;
-            spr[r] = pmx / 255.f;
-            const __m512 vi = _mm512_set1_ps(inv);
-            for (int v = 0; v < 4; v++)
-              _mm_store_si128(reinterpret_cast<__m128i*>(Pu + r * KB + v * 16),
-                              _mm512_cvtusepi32_epi8(_mm512_cvtps_epi32(_mm512_mul_ps(pp[v], vi))));
-          } else {
-            _mm512_store_si512(reinterpret_cast<void*>(Pb + r * KB), (__m512i)_mm512_cvtne2ps_pbh(pp[1], pp[0]));
-            _mm512_store_si512(reinterpret_cast<void*>(Pb + r * KB + 32), (__m512i)_mm512_cvtne2ps_pbh(pp[3], pp[2]));
-          }
+          const float pmx = _mm512_reduce_max_ps(pmax);
+          const float inv = pmx > 0.f ? 255.f / pmx : 0.f;
+          spr[r] = pmx / 255.f;
+          const __m512 vi = _mm512_set1_ps(inv);
+          for (int v = 0; v < 4; v++)
+            _mm_store_si128(reinterpret_cast<__m128i*>(Pu + r * KB + v * 16),
+                            _mm512_cvtusepi32_epi8(_mm512_cvtps_epi32(_mm512_mul_ps(pp[v], vi))));
         }
         // P V
-        if (u8) {
-          _tile_loadd(0, Pu, KB);
-          for (int pass = 0; pass < 2; pass++) {
-            const int8_t* v0 = vbase + pass * 4 * 1024;
-            _tile_zero(4); _tile_loadd(2, v0 + 0 * 1024, 64); _tile_dpbusd(4, 0, 2);
-            _tile_zero(5); _tile_loadd(3, v0 + 1 * 1024, 64); _tile_dpbusd(5, 0, 3);
-            _tile_zero(6); _tile_loadd(2, v0 + 2 * 1024, 64); _tile_dpbusd(6, 0, 2);
-            _tile_zero(7); _tile_loadd(3, v0 + 3 * 1024, 64); _tile_dpbusd(7, 0, 3);
-            _tile_stored(4, Ci + 0, KB * 4);
-            _tile_stored(5, Ci + 16, KB * 4);
-            _tile_stored(6, Ci + 32, KB * 4);
-            _tile_stored(7, Ci + 48, KB * 4);
-            for (int r = 0; r < R; r++) {
-              const __m512 sp = _mm512_set1_ps(spr[r]);
-              float* Or = po + r * HD + pass * 64;
-              for (int j = 0; j < 4; j++)
-                _mm512_storeu_ps(Or + j * 16, _mm512_fmadd_ps(_mm512_cvtepi32_ps(_mm512_load_si512(Ci + r * KB + j * 16)),
-                                                              sp, _mm512_loadu_ps(Or + j * 16)));
-            }
-          }
-        } else {
-          _tile_loadd(0, Pb, KB * 2);
-          _tile_loadd(1, Pb + 32, KB * 2);
-          for (int pass = 0; pass < 2; pass++) {
-            float* o0 = po + pass * 64;
-            const uint16_t* vb = Vb + pass * 4 * 1024;
-            _tile_loadd(4, o0 + 0, HD * 4); _tile_loadd(2, vb + 0 * 1024, 64); _tile_dpbf16ps(4, 0, 2);
-            _tile_loadd(3, vb + 0 * 1024 + 512, 64); _tile_dpbf16ps(4, 1, 3);
-            _tile_loadd(5, o0 + 16, HD * 4); _tile_loadd(2, vb + 1 * 1024, 64); _tile_dpbf16ps(5, 0, 2);
-            _tile_loadd(3, vb + 1 * 1024 + 512, 64); _tile_dpbf16ps(5, 1, 3);
-            _tile_loadd(6, o0 + 32, HD * 4); _tile_loadd(2, vb + 2 * 1024, 64); _tile_dpbf16ps(6, 0, 2);
-            _tile_loadd(3, vb + 2 * 1024 + 512, 64); _tile_dpbf16ps(6, 1, 3);
-            _tile_loadd(7, o0 + 48, HD * 4); _tile_loadd(2, vb + 3 * 1024, 64); _tile_dpbf16ps(7, 0, 2);
-            _tile_loadd(3, vb + 3 * 1024 + 512, 64); _tile_dpbf16ps(7, 1, 3);
-            _tile_stored(4, o0 + 0, HD * 4);
-            _tile_stored(5, o0 + 16, HD * 4);
-            _tile_stored(6, o0 + 32, HD * 4);
-            _tile_stored(7, o0 + 48, HD * 4);
+        _tile_loadd(0, Pu, KB);
+        for (int pass = 0; pass < 2; pass++) {
+          const int8_t* v0 = vbase + pass * 4 * 1024;
+          _tile_zero(4); _tile_loadd(2, v0 + 0 * 1024, 64); _tile_dpbusd(4, 0, 2);
+          _tile_zero(5); _tile_loadd(3, v0 + 1 * 1024, 64); _tile_dpbusd(5, 0, 3);
+          _tile_zero(6); _tile_loadd(2, v0 + 2 * 1024, 64); _tile_dpbusd(6, 0, 2);
+          _tile_zero(7); _tile_loadd(3, v0 + 3 * 1024, 64); _tile_dpbusd(7, 0, 3);
+          _tile_stored(4, Ci + 0, KB * 4);
+          _tile_stored(5, Ci + 16, KB * 4);
+          _tile_stored(6, Ci + 32, KB * 4);
+          _tile_stored(7, Ci + 48, KB * 4);
+          for (int r = 0; r < R; r++) {
+            const __m512 sp = _mm512_set1_ps(spr[r]);
+            float* Or = po + r * HD + pass * 64;
+            for (int j = 0; j < 4; j++)
+              _mm512_storeu_ps(Or + j * 16, _mm512_fmadd_ps(_mm512_cvtepi32_ps(_mm512_load_si512(Ci + r * KB + j * 16)),
+                                                            sp, _mm512_loadu_ps(Or + j * 16)));
           }
         }
       }

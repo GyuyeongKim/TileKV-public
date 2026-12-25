@@ -170,7 +170,7 @@ def test_attention_int8():
             x['query'], kc, vc, ks, vs, o, x['qsl'], x['seq'], x['bt'], SCALE, SUB_KEYS, ROW_CHUNK, MIN_ITEMS,
             -BF16_PV_ROW_BLOCKS)}
         if all(q == 1 for q, _ in x['reqs']):
-            runs['decode_i8'] = lambda o: native.decode_i8(x['query'], kc, vc, ks, vs, o, x['seq'], x['bt'], SCALE, 0,
+            runs['decode_i8'] = lambda o: native.decode_i8(x['query'], kc, vc, ks, vs, o, x['seq'], x['bt'], SCALE,
                                                            MIN_ITEMS)
         for kernel, run in runs.items():
             out = torch.empty_like(x['query'])

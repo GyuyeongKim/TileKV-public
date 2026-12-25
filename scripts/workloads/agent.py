@@ -106,7 +106,7 @@ for f in files:
             exact = len(tok(tok.apply_chat_template(T[:i], add_generation_prompt=True, tokenize=False, **KW), add_special_tokens=False)['input_ids'])
             worst = max(worst, abs(exact - plen))
         checked += 1
-    kept, prev = [], None
+    kept = []
     for n, (i, plen, mt) in enumerate(calls):
         if plen + mt > maxctx:
             break

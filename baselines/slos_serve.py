@@ -57,7 +57,6 @@ class SLOsServeScheduler(StepFormationScheduler):
 
     def schedule(self, *args, **kwargs):
         now = time.time()
-        self.stats['steps'] += 1
         dec, pre_run = [], []
         for r in self.running:
             n = self._need(r)
@@ -71,7 +70,6 @@ class SLOsServeScheduler(StepFormationScheduler):
             del self._adm[rid]
         waiting = list(self.waiting)
         if not (pre_run or waiting):
-            self.stats['plain'] += 1
             return self._run(*args, **kwargs)
 
         if dec:
@@ -111,8 +109,6 @@ class SLOsServeScheduler(StepFormationScheduler):
             for c in new:
                 ok = id(c[2]) in ids
                 self._adm[c[2].request_id] = ok
-                if not ok:
-                    self.stats['infeasible'] += 1
         adm = sorted([c for c in cands if self._adm.get(c[2].request_id)], key=lambda x: x[0])
         best = sorted([c for c in cands if not self._adm.get(c[2].request_id)], key=lambda x: x[2].arrival_time)
 
@@ -129,11 +125,8 @@ class SLOsServeScheduler(StepFormationScheduler):
                 break
         if not plan:
             if dec:
-                self.stats['decode_only'] += 1
-                return self._decode_only(*args, **kwargs)
+                return self._decode_only()
             dl, run, r, u = (adm + best)[0]
             plan, R = [(r, run, min(u, B))], min(u, B)
-        self.stats['prompt'] += 1
-        self.stats['prompt_requests'] += len(plan)
         self._emit(2, R, len(dec), len(plan), self._T(R), float('inf'))
         return self._prompt_step(plan, R, dec, pre_run, waiting, *args, **kwargs)

@@ -32,7 +32,7 @@ for conv in data:
     m = conv.get('conversations', [])
     if len(m) < 2 or m[0].get('from') != 'human':
         continue
-    turns, ctx, ok = [], 0, True
+    turns, ctx = [], 0
     for i in range(0, len(m) - 1, 2):
         u, a = m[i], m[i + 1]
         if u.get('from') != 'human' or a.get('from') != 'gpt' or not u.get('value', '').strip() or not a.get('value', '').strip():
